@@ -450,6 +450,18 @@ const HiperApp = (() => {
   // =====================================================================
   //  ARRANQUE
   // =====================================================================
+  // Datos que llegan por un enlace y que una pantalla recoge al abrirse
+  const pendientes = {};
+  const tomarPendiente = id => { const x = pendientes[id]; delete pendientes[id]; return x || null; };
+  // Texto en base64 "para URL" con JSON dentro (admite tildes)
+  function leerCodigo(t) {
+    try {
+      t = decodeURIComponent(String(t).trim()).replace(/-/g, "+").replace(/_/g, "/");
+      while (t.length % 4) t += "=";
+      return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t), c => c.charCodeAt(0))));
+    } catch (e) { return null; }
+  }
+
   async function iniciar() {
     await cargar();
     montarMenu();
@@ -461,8 +473,17 @@ const HiperApp = (() => {
       try { conexionPendiente = JSON.parse(atob(h.slice(10))); } catch (e) {}
       history.replaceState(null, "", location.pathname);
     }
-    window.addEventListener("hashchange", () => mostrar(location.hash.slice(1)));
-    mostrar(location.hash.slice(1) || "vida");
+    // ¿Llega una empresa desde un informe de valoración? (enlace "Añadir a mi app")
+    const deInforme = hash => {
+      if (!hash.startsWith("#value-anadir=")) return false;
+      const datos = leerCodigo(hash.slice(14));
+      history.replaceState(null, "", location.pathname + "#value");
+      if (datos) pendientes.value = datos;
+      mostrar("value");
+      return true;
+    };
+    window.addEventListener("hashchange", () => { if (!deInforme(location.hash)) mostrar(location.hash.slice(1)); });
+    if (!deInforme(h)) mostrar(location.hash.slice(1) || "vida");
     if (conexionPendiente && !Nube.conectada()) abrirAjustes();
     Nube.pintarEstado();
     Nube.vigilar();
@@ -478,5 +499,5 @@ const HiperApp = (() => {
     setInterval(comprobarDia, 60000);
   }
 
-  return { registrar, iniciar, almacen, ir, color, icono, tema: () => document.documentElement.dataset.tema, nombre: "Adrián" };
+  return { registrar, iniciar, almacen, ir, color, icono, tomarPendiente, leerCodigo, nubeConectada: () => Nube.conectada(), tema: () => document.documentElement.dataset.tema, nombre: "Adrián" };
 })();
