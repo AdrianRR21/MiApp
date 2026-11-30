@@ -101,6 +101,7 @@
   .vi-filtros select { border-radius:999px !important; }
   .vi-dosb .vi-boton { border-radius:999px !important; background:var(--naranja) !important; color:var(--sobre-acento) !important; box-shadow:0 12px 26px -14px var(--naranja) !important; font-weight:700 !important; }
   .vi-dosb .vi-boton.sec { background:var(--tinte) !important; color:var(--naranja) !important; box-shadow:inset 0 0 0 1.5px var(--tinte-2) !important; }
+  @media (max-width:1023px) { .vi-dosb { flex-wrap:wrap; } .vi-dosb .vi-boton:first-child { flex-basis:100%; } .vi-dosb .vi-boton { white-space:nowrap; } }
   @media (min-width:1024px) {
     body[data-pantalla="value"] .vi-lista { grid-template-columns:repeat(2, minmax(0, 1fr)); }
     body[data-pantalla="value"] main > div > .vi-filtros { grid-column:1; margin:0; }
@@ -250,7 +251,7 @@
               <select data-filtro="sector" class="${filtroSector ? "on" : ""}" aria-label="Filtrar por sector"><option value="">Todos los sectores</option>${sectoresUsados.map(x => `<option ${x === filtroSector ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
             </div>
             ${filtroPais || filtroSector ? `<div class="vi-filtrado"><span>${filtradas().length} de ${d.empresas.length} empresas</span><button data-accion="sin-filtros">Quitar filtros</button></div>` : ""}` : ""}
-          <div class="vi-dosb"><button class="vi-boton" data-accion="nueva">Añadir empresa</button>${d.empresas.length ? `<button class="vi-boton sec" data-accion="precios">Actualizar precios</button>` : ""}</div>
+          <div class="vi-dosb"><button class="vi-boton" data-accion="nueva">Añadir empresa</button><button class="vi-boton sec" data-accion="informe">Desde informe</button>${d.empresas.length ? `<button class="vi-boton sec" data-accion="precios">Actualizar precios</button>` : ""}</div>
           ${vista === "infra" ? bloqueCartera() + (lista.length ? `<div class="vi-titulo">Infravaloradas ahora</div>` : "") : ""}
           <div class="vi-lista">${lista.map(tarjeta).join("")}</div>${lista.length ? "" : (d.empresas.length || vista !== "infra" ? `<div class="bloque"><p style="margin:0">${!d.empresas.length ? "Aún no has añadido empresas." : (filtroPais || filtroSector) && !filtradas().length ? "Ninguna empresa cumple estos filtros." : vacio}</p></div>` : "")}
           <button class="vi-enlace" data-accion="umbral">Margen para clasificar: ±${d.umbral} % · Cambiar</button>`;
@@ -326,6 +327,61 @@
           d.empresas.push(e); vista = clase(e); guardar(); h.cerrar(); pintar();
         });
         setTimeout(() => $("#viN").focus(), 50);
+      }
+
+      // ---------- Empresa que llega desde un informe de valoración ----------
+      // Formato: { n: nombre, t: ticker, pa: país (2 letras), se: sector, m: moneda, f: fecha, p: precio, vi: valor intrínseco,
+      //            lo / hi: rango bajista–alcista, cv: convicción 1-10, c: conclusión del informe, nt: nota }
+      function hojaPegar() {
+        const h = panel(`<h2>Añadir desde un informe</h2>
+          <p class="etiqueta" style="line-height:1.5;margin:0 0 12px">Copia el enlace "Añadir a mi app" del informe (mantén pulsado sobre él → Copiar) y pégalo aquí.</p>
+          <textarea id="viCod" rows="4" placeholder="Pega aquí el enlace o el código" style="resize:vertical"></textarea>
+          <div class="vi-acciones"><button class="boton secundario" data-h="c">Cancelar</button><button class="boton" data-h="g">Continuar</button></div>`);
+        const $ = q => h.p.querySelector(q);
+        h.p.addEventListener("click", ev => {
+          const b = ev.target.closest("button"); if (!b) return;
+          if (b.dataset.h === "c") return h.cerrar();
+          if (b.dataset.h !== "g") return;
+          const t = $("#viCod").value.trim(), i = t.indexOf("value-anadir=");
+          const x = HiperApp.leerCodigo(i >= 0 ? t.slice(i + 13).split(/\s/)[0] : t);
+          if (!x || !x.n || !(+x.vi > 0) || !(+x.p > 0)) { rojo($("#viCod")); return; }
+          h.cerrar(); hojaInforme(x);
+        });
+        setTimeout(() => $("#viCod").focus(), 50);
+      }
+
+      function hojaInforme(x) {
+        const nombre = String(x.n || "").trim(), ticker = String(x.t || "").trim().toUpperCase();
+        const intr = +x.vi, pr = +x.p, f = /^\d{4}-\d{2}-\d{2}$/.test(x.f || "") ? (x.f > hoyK() ? hoyK() : x.f) : hoyK();
+        const mon = MONEDAS[x.m] ? x.m : "USD";
+        if (!nombre || !(intr > 0) || !(pr > 0)) { alert("El enlace del informe está incompleto o dañado."); return; }
+        const ya = d.empresas.find(e => (ticker && e.ticker === ticker) || norm(e.nombre) === norm(nombre));
+        const fila = (a, b) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--linea)"><span style="color:var(--tinta-suave)">${a}</span><b style="text-align:right">${b}</b></div>`;
+        const h = panel(`<h2>${esc(nombre)}</h2><div class="etiqueta">${[ticker, x.pa ? bandera(x.pa) + " " + esc(nombrePais(x.pa)) : "", esc(x.se || "")].filter(Boolean).join(" · ")}</div>
+          <div class="vi-calc" style="margin:14px 0 6px">${calcTexto(intr, pr, mon)}</div>
+          ${fila("Valor intrínseco", precioTxt(intr, mon))}${fila("Precio el " + fecha(f), precioTxt(pr, mon))}
+          ${+x.lo > 0 && +x.hi > 0 ? fila("Rango bajista – alcista", precioTxt(+x.lo, mon) + " – " + precioTxt(+x.hi, mon)) : ""}
+          ${x.cv ? fila("Convicción del informe", esc(String(x.cv)) + "/10") : ""}
+          ${ya ? `<p class="etiqueta" style="margin:12px 0 0;line-height:1.5">Ya tienes ${esc(ya.nombre)} en tu lista: se le añade esta valoración nueva.</p>` : ""}
+          ${HiperApp.nubeConectada() ? "" : `<p class="etiqueta" style="margin:12px 0 0;line-height:1.5;color:var(--rojo)">Este navegador no está conectado a tu nube, así que la empresa solo se guardará aquí. Si lo has abierto desde Slack, copia el enlace y pégalo en la app con "Desde informe".</p>`}
+          <div class="vi-acciones"><button class="boton secundario" data-h="c">Cancelar</button><button class="boton" data-h="g">${ya ? "Añadir valoración" : "Añadir empresa"}</button></div>`);
+        h.p.addEventListener("click", ev => {
+          const b = ev.target.closest("button"); if (!b) return;
+          if (b.dataset.h === "c") return h.cerrar();
+          if (b.dataset.h !== "g") return;
+          const v = { fecha: f, intrinseco: Math.round(intr * 1e4) / 1e4, precio: Math.round(pr * 1e4) / 1e4 };
+          const nota = String(x.nt || ("Informe del " + fecha(f) + (x.cv ? " · convicción " + x.cv + "/10" : "") + (x.c ? " · " + x.c : ""))).slice(0, 140);
+          let e = ya;
+          if (!e) {
+            const sector = String(x.se || "").trim();
+            if (sector && !todosSectores().includes(sector)) d.sectores.push(sector);
+            e = { id: nuevoId(), nombre, ticker, pais: /^[A-Z]{2}$/.test(x.pa || "") ? x.pa : "", sector, moneda: mon, nota, valoraciones: [], precios: [], posiciones: [] };
+            d.empresas.push(e);
+          } else if (nota) e.nota = nota;
+          e.valoraciones = e.valoraciones.filter(y => y.fecha !== f); e.valoraciones.push(v);
+          if (v === valoracion(e)) revisarEntrada(e, v);
+          vista = clase(e); guardar(); h.cerrar(); pintar();
+        });
       }
 
       // Nueva valoración, nuevo precio o venta ficticia
@@ -475,6 +531,7 @@
         const a = b.dataset.accion;
         if (a === "vista") vista = b.dataset.v;
         else if (a === "nueva") return hojaNueva();
+        else if (a === "informe") return hojaPegar();
         else if (a === "empresa") return hojaEmpresa(b.dataset.id);
         else if (a === "umbral") return hojaUmbral();
         else if (a === "precios") return hojaPrecios();
@@ -488,6 +545,9 @@
       });
 
       pintar();
+      // Empresa que llega por un enlace "Añadir a mi app" de un informe
+      const pend = HiperApp.tomarPendiente("value");
+      if (pend) setTimeout(() => hojaInforme(pend), 80);
     }
   });
 })();
